@@ -12,6 +12,7 @@ from windows_toasts import InteractableWindowsToaster, Toast, ToastActivatedEven
 from .constants import APP_ID, APP_NAME
 from .models import Task
 from .paths import AppPaths
+from .recurrence import describe_recurrence
 from .utils import format_display_datetime
 
 ToastActionHandler = Callable[[str, int | None], None]
@@ -50,11 +51,13 @@ class WindowsNotifier:
         _register_aumid(APP_ID, APP_NAME, paths.icon_path)
         self.toaster = InteractableWindowsToaster(APP_NAME, notifierAUMID=APP_ID)
 
-    def show_task_due(self, task: Task) -> bool:
+    def show_task_due(self, task: Task, snooze_minutes: int = 10) -> bool:
         trigger_time = task.snooze_until or task.due_at
         subtitle = f"提醒时间：{format_display_datetime(trigger_time)}"
         title = task.title
         description = f"原截止：{format_display_datetime(task.due_at)}"
+        if task.recurrence_rule is not None:
+            description = f"{description} · {describe_recurrence(task.recurrence_rule)}"
 
         toast = Toast(
             [title, subtitle, description],
@@ -63,7 +66,7 @@ class WindowsNotifier:
             on_activated=self._handle_activation,
         )
         toast.AddAction(ToastButton("完成", self._build_arguments("complete", task.id)))
-        toast.AddAction(ToastButton("贪睡 10 分钟", self._build_arguments("snooze", task.id)))
+        toast.AddAction(ToastButton(f"贪睡 {snooze_minutes} 分钟", self._build_arguments("snooze", task.id)))
         toast.AddAction(ToastButton("打开应用", self._build_arguments("open", task.id)))
 
         try:
@@ -85,4 +88,3 @@ class WindowsNotifier:
         task_value = values.get("task_id", [None])[0]
         task_id = int(task_value) if task_value is not None else None
         self.action_handler(action, task_id)
-
