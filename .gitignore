@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.sqlite3
+*.log
+.pytest_cache/
+.mypy_cache/
+dist/
+build/
+*.spec
+*.bak
+Thumbs.db
+todo_widget.egg-info/
+

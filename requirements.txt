@@ -1,0 +1,6 @@
+customtkinter==5.2.2
+Pillow==10.4.0
+pystray==0.19.5
+PyInstaller==6.19.0
+windows-toasts==1.3.1
+
