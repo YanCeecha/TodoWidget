@@ -75,6 +75,14 @@ class WindowsNotifier:
             return False
         return True
 
+    def shutdown(self) -> None:
+        try:
+            if hasattr(self.toaster, "clear_scheduled_toasts"):
+                self.toaster.clear_scheduled_toasts()
+            self.toaster.clear_toasts()
+        except Exception:
+            pass
+
     def _build_arguments(self, action: str, task_id: int) -> str:
         return f"action={action}&task_id={task_id}"
 

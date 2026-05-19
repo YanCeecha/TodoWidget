@@ -9,8 +9,8 @@ __pycache__/
 .mypy_cache/
 dist/
 build/
+artifacts/
 *.spec
 *.bak
 Thumbs.db
 todo_widget.egg-info/
-

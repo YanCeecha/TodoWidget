@@ -1,5 +1,5 @@
 APP_NAME = "Todo 悬浮小组件"
-APP_ID = "YangZiCong.TodoFloatingWidget"
+APP_ID = "TodoFloatingWidget.Desktop"
 WINDOW_SIZE = "470x680"
 DEFAULT_SNOOZE_MINUTES = 10
 DEFAULT_POLL_INTERVAL_SECONDS = 30

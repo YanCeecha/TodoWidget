@@ -79,6 +79,9 @@ class TodoWidgetApp(ctk.CTk):
         self.flyout_mode = "task"
         self.flyout_width = 330
         self.current_message = "现在是更贴近 Windows 11 的小组件节奏。"
+        self._task_render_job_ids: list[str] = []
+        self._task_render_generation = 0
+        self._configure_redraw_job: str | None = None
 
         self.title(APP_NAME)
         self.geometry(self._initial_geometry())
@@ -459,6 +462,7 @@ class TodoWidgetApp(ctk.CTk):
         row += 1
         self.settings_tag_manage_frame = ctk.CTkFrame(self.settings_panel, fg_color="transparent")
         self.settings_tag_manage_frame.grid(row=row, column=0, sticky="ew", padx=12)
+        self.settings_tag_manage_frame.grid_columnconfigure(0, weight=1)
         row += 1
 
         ctk.CTkButton(self.settings_panel, text="保存设置", command=self.save_settings_panel).grid(
@@ -469,6 +473,18 @@ class TodoWidgetApp(ctk.CTk):
         _ = event
         if self.content_shell is not None:
             self.content_shell.configure(width=max(438, self.winfo_width() - 32), height=max(648, self.winfo_height() - 32))
+        self._schedule_window_surface_refresh()
+
+    def _schedule_window_surface_refresh(self) -> None:
+        if self._configure_redraw_job is not None:
+            try:
+                self.after_cancel(self._configure_redraw_job)
+            except Exception:
+                pass
+        self._configure_redraw_job = self.after(16, self._refresh_window_surface)
+
+    def _refresh_window_surface(self) -> None:
+        self._configure_redraw_job = None
         self._draw_background(self.palette)
         self._position_flyout(immediate=True)
 
@@ -585,6 +601,7 @@ class TodoWidgetApp(ctk.CTk):
             240,
             lambda progress: self._apply_palette(self.theme_controller.blended_palette(start, target, progress), redraw_only=True),
             finish,
+            key="theme_transition",
         )
 
     def _apply_system_material(self) -> None:
@@ -1098,12 +1115,14 @@ class TodoWidgetApp(ctk.CTk):
         self.motion.animate(
             200,
             lambda progress: self.flyout_panel.place_configure(x=int(start_x + delta * progress)),
+            key="flyout_position",
         )
 
     def refresh_tasks(self, animated: bool = True) -> None:
         if self.tasks_frame is None:
             return
 
+        self._cancel_task_render_jobs()
         for child in self.tasks_frame.winfo_children():
             child.destroy()
 
@@ -1128,8 +1147,24 @@ class TodoWidgetApp(ctk.CTk):
                 self._render_task_card(task, index)
             return
 
+        generation = self._task_render_generation
         for index, task in enumerate(tasks):
-            self.after(index * 45, self._render_task_card, task, index)
+            job = self.after(index * 45, self._render_task_card_if_current, task, index, generation)
+            self._task_render_job_ids.append(job)
+
+    def _cancel_task_render_jobs(self) -> None:
+        self._task_render_generation += 1
+        while self._task_render_job_ids:
+            job = self._task_render_job_ids.pop()
+            try:
+                self.after_cancel(job)
+            except Exception:
+                continue
+
+    def _render_task_card_if_current(self, task: Task, row: int, generation: int) -> None:
+        if generation != self._task_render_generation:
+            return
+        self._render_task_card(task, row)
 
     def _render_task_card(self, task: Task, row: int) -> None:
         if self.tasks_frame is None:
@@ -1145,7 +1180,7 @@ class TodoWidgetApp(ctk.CTk):
             fg_color=self._task_color(task),
         )
         card.grid(row=row, column=0, sticky="ew", padx=8, pady=8)
-        card.grid_columnconfigure(1, weight=1)
+        card.grid_columnconfigure(2, weight=1)
 
         indicator = ctk.CTkFrame(card, width=6, corner_radius=999, fg_color=self.palette.accent)
         indicator.grid(row=0, column=0, rowspan=3, sticky="ns", padx=(12, 10), pady=14)
@@ -1158,7 +1193,7 @@ class TodoWidgetApp(ctk.CTk):
             variable=done_var,
             command=lambda task_id=task.id, var=done_var: self.toggle_task_status(task_id, var.get()),
         )
-        checkbox.grid(row=0, column=1, sticky="w", padx=(0, 10), pady=(14, 0))
+        checkbox.grid(row=0, column=1, sticky="nw", padx=(0, 10), pady=(14, 0))
 
         title_label = ctk.CTkLabel(
             card,
@@ -1166,8 +1201,10 @@ class TodoWidgetApp(ctk.CTk):
             anchor="w",
             font=ctk.CTkFont(size=16, weight="bold"),
             text_color=self.palette.text,
+            justify="left",
+            wraplength=240,
         )
-        title_label.grid(row=0, column=1, sticky="w", padx=(30, 12), pady=(14, 0))
+        title_label.grid(row=0, column=2, sticky="ew", padx=(0, 12), pady=(14, 0))
 
         meta_label = ctk.CTkLabel(
             card,
@@ -1175,53 +1212,16 @@ class TodoWidgetApp(ctk.CTk):
             anchor="w",
             justify="left",
             text_color=self.palette.muted,
+            wraplength=240,
         )
-        meta_label.grid(row=1, column=1, sticky="ew", padx=(30, 12), pady=(4, 0))
+        meta_label.grid(row=1, column=2, sticky="ew", padx=(0, 12), pady=(4, 0))
 
         chips = ctk.CTkFrame(card, fg_color="transparent")
-        chips.grid(row=2, column=1, sticky="w", padx=(30, 12), pady=(10, 14))
-        chip_index = 0
-        for tag in task.tags:
-            chip_fg, _, chip_text = self._tag_colors(tag.color_token, active=False)
-            chip = ctk.CTkLabel(
-                chips,
-                text=tag.name,
-                corner_radius=999,
-                padx=10,
-                pady=4,
-                fg_color=chip_fg,
-                text_color=chip_text,
-            )
-            chip.grid(row=0, column=chip_index, padx=(0, 6), pady=2)
-            chip_index += 1
-
-        if task.recurrence_rule is not None:
-            recurrence_chip = ctk.CTkLabel(
-                chips,
-                text=describe_recurrence(task.recurrence_rule),
-                corner_radius=999,
-                padx=10,
-                pady=4,
-                fg_color=self.palette.accent_soft,
-                text_color=self.palette.accent_text,
-            )
-            recurrence_chip.grid(row=0, column=chip_index, padx=(0, 6), pady=2)
-            chip_index += 1
-
-        if task.is_auto_generated:
-            generated_chip = ctk.CTkLabel(
-                chips,
-                text="自动生成",
-                corner_radius=999,
-                padx=10,
-                pady=4,
-                fg_color=self.palette.surface_alt,
-                text_color=self.palette.muted,
-            )
-            generated_chip.grid(row=0, column=chip_index, padx=(0, 6), pady=2)
+        chips.grid(row=2, column=2, sticky="ew", padx=(0, 12), pady=(10, 14))
+        self._render_task_chips(chips, task)
 
         actions = ctk.CTkFrame(card, fg_color="transparent")
-        actions.grid(row=0, column=2, rowspan=3, sticky="ne", padx=(0, 12), pady=12)
+        actions.grid(row=0, column=3, rowspan=3, sticky="ne", padx=(0, 12), pady=12)
         ctk.CTkButton(actions, text="详情", width=60, height=30, fg_color="transparent", border_width=1, command=lambda current=task: self.open_task_editor(current)).pack(
             pady=(0, 6)
         )
@@ -1234,6 +1234,42 @@ class TodoWidgetApp(ctk.CTk):
             hover_color="#943C4C",
             command=lambda task_id=task.id: self.delete_task(task_id),
         ).pack()
+
+    def _render_task_chips(self, container: ctk.CTkFrame, task: Task) -> None:
+        chip_specs: list[tuple[str, str, str]] = []
+        for tag in task.tags:
+            chip_fg, _, chip_text = self._tag_colors(tag.color_token, active=False)
+            chip_specs.append((tag.name, chip_fg, chip_text))
+
+        if task.recurrence_rule is not None:
+            chip_specs.append((describe_recurrence(task.recurrence_rule), self.palette.accent_soft, self.palette.accent_text))
+
+        if task.is_auto_generated:
+            chip_specs.append(("自动生成", self.palette.surface_alt, self.palette.muted))
+
+        row = 0
+        column = 0
+        width_units = 0
+        max_units = 28
+        for text, fg_color, text_color in chip_specs:
+            estimated_units = max(8, len(text) * 2 + 6)
+            if column > 0 and width_units + estimated_units > max_units:
+                row += 1
+                column = 0
+                width_units = 0
+
+            chip = ctk.CTkLabel(
+                container,
+                text=text,
+                corner_radius=999,
+                padx=10,
+                pady=4,
+                fg_color=fg_color,
+                text_color=text_color,
+            )
+            chip.grid(row=row, column=column, padx=(0, 6), pady=2, sticky="w")
+            width_units += estimated_units
+            column += 1
 
     def _task_color(self, task: Task) -> str:
         if task.is_done:
@@ -1327,12 +1363,14 @@ class TodoWidgetApp(ctk.CTk):
 
     def _process_events(self) -> None:
         try:
-            while True:
+            processed = 0
+            while processed < 20:
                 event_type, payload = self.event_queue.get_nowait()
                 if event_type == "toast":
                     self._handle_toast_action(payload)
                 elif event_type == "tray":
                     self._handle_tray_action(payload)
+                processed += 1
         except Empty:
             pass
 
@@ -1403,10 +1441,20 @@ class TodoWidgetApp(ctk.CTk):
 
     def exit_application(self) -> None:
         self.is_quitting = True
+        self.motion.cancel_all()
+        self._cancel_task_render_jobs()
+        if self._configure_redraw_job is not None:
+            try:
+                self.after_cancel(self._configure_redraw_job)
+            except Exception:
+                pass
+            self._configure_redraw_job = None
         self._save_window_position()
+        self.notifier.shutdown()
         self.repository.close()
         if self.tray_started:
             self.tray.stop()
+        self.quit()
         self.destroy()
 
 
