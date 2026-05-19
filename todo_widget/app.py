@@ -79,6 +79,13 @@ class TodoWidgetApp(ctk.CTk):
         self.flyout_mode = "task"
         self.flyout_width = 330
         self.current_message = "现在是更贴近 Windows 11 的小组件节奏。"
+        self.window_width = 470
+        self.window_height = 680
+        self.shell_margin = 16
+        self.shell_width = 438
+        self.shell_height = 648
+        self.flyout_gap = 12
+        self.expanded_width = self.shell_margin + self.shell_width + self.flyout_gap + self.flyout_width + self.shell_margin
         self._task_render_job_ids: list[str] = []
         self._task_render_generation = 0
         self._configure_redraw_job: str | None = None
@@ -86,6 +93,7 @@ class TodoWidgetApp(ctk.CTk):
         self.title(APP_NAME)
         self.geometry(self._initial_geometry())
         self.minsize(470, 680)
+        self.resizable(False, False)
         self.attributes("-topmost", self.settings.always_on_top)
         self.protocol("WM_DELETE_WINDOW", self.hide_window)
 
@@ -169,12 +177,35 @@ class TodoWidgetApp(ctk.CTk):
             return f"{WINDOW_SIZE}{self.settings.window_position}"
         return WINDOW_SIZE
 
+    def _scaled(self, value: int) -> int:
+        return int(round(value * self._get_window_scaling()))
+
+    def _shell_pixels(self) -> int:
+        if self.content_shell is not None:
+            return self.content_shell.winfo_reqwidth()
+        return self._scaled(self.shell_width)
+
+    def _flyout_pixels(self) -> int:
+        if self.flyout_panel is not None:
+            return self.flyout_panel.winfo_reqwidth()
+        return self._scaled(self.flyout_width)
+
+    def _window_width_for_state(self, expanded: bool) -> int:
+        left_margin = self._scaled(self.shell_margin)
+        right_margin = self._scaled(self.shell_margin)
+        shell_width = self._shell_pixels()
+        if not expanded:
+            width_pixels = left_margin + shell_width + right_margin
+        else:
+            width_pixels = left_margin + shell_width + self._scaled(self.flyout_gap) + self._flyout_pixels() + right_margin
+        return int(round(width_pixels / self._get_window_scaling()))
+
     def _build_ui(self) -> None:
         self.background_canvas = tk.Canvas(self, highlightthickness=0, bd=0)
         self.background_canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
-        self.content_shell = ctk.CTkFrame(self, corner_radius=28, border_width=1, width=438, height=648)
-        self.content_shell.place(x=16, y=16)
+        self.content_shell = ctk.CTkFrame(self, corner_radius=28, border_width=1, width=self.shell_width, height=self.shell_height)
+        self.content_shell.place(x=self._scaled(self.shell_margin), y=self._scaled(self.shell_margin))
         self.content_shell.grid_columnconfigure(0, weight=1)
         self.content_shell.grid_rowconfigure(3, weight=1)
 
@@ -275,7 +306,7 @@ class TodoWidgetApp(ctk.CTk):
 
     def _build_flyout(self) -> None:
         self.flyout_panel = ctk.CTkFrame(self, corner_radius=24, border_width=1, width=self.flyout_width, height=500)
-        self.flyout_panel.place(x=self.winfo_width() + 24, y=18)
+        self.flyout_panel.place(x=self._scaled(self.window_width + 24), y=self._scaled(18))
         self.flyout_panel.grid_columnconfigure(0, weight=1)
         self.flyout_panel.grid_rowconfigure(1, weight=1)
 
@@ -471,8 +502,6 @@ class TodoWidgetApp(ctk.CTk):
 
     def _on_window_configure(self, event) -> None:
         _ = event
-        if self.content_shell is not None:
-            self.content_shell.configure(width=max(438, self.winfo_width() - 32), height=max(648, self.winfo_height() - 32))
         self._schedule_window_surface_refresh()
 
     def _schedule_window_surface_refresh(self) -> None:
@@ -485,6 +514,11 @@ class TodoWidgetApp(ctk.CTk):
 
     def _refresh_window_surface(self) -> None:
         self._configure_redraw_job = None
+        if self.content_shell is not None:
+            self.content_shell.place_configure(
+                x=self._scaled(self.shell_margin),
+                y=self._scaled(self.shell_margin),
+            )
         self._draw_background(self.palette)
         self._position_flyout(immediate=True)
 
@@ -1087,34 +1121,54 @@ class TodoWidgetApp(ctk.CTk):
             self.settings_panel.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
 
     def open_flyout(self) -> None:
+        if self.flyout_visible:
+            return
         self.flyout_visible = True
+        self._set_window_expanded(True)
         self._position_flyout(immediate=False)
 
     def close_flyout(self) -> None:
+        if not self.flyout_visible:
+            return
         self.flyout_visible = False
-        self._position_flyout(immediate=False)
+        self._position_flyout(immediate=False, collapse_after=True)
 
-    def _position_flyout(self, immediate: bool) -> None:
+    def _set_window_expanded(self, expanded: bool) -> None:
+        x = self.winfo_x()
+        y = self.winfo_y()
+        target_width = self._window_width_for_state(expanded)
+        self.geometry(f"{target_width}x{self.window_height}+{x}+{y}")
+
+    def _flyout_open_x(self) -> int:
+        return self._scaled(self.shell_margin) + self._shell_pixels() + self._scaled(self.flyout_gap)
+
+    def _position_flyout(self, immediate: bool, collapse_after: bool = False) -> None:
         if self.flyout_panel is None:
             return
 
-        width = max(470, self.winfo_width())
-        height = max(540, self.winfo_height())
-        y = 18
-        target_x = width - self.flyout_width - 18 if self.flyout_visible else width + 24
+        width = max(self._scaled(self.window_width), self.winfo_width())
+        y = self._scaled(18)
+        target_x = self._flyout_open_x() if self.flyout_visible else width + self._scaled(24)
         current_x = self.flyout_panel.winfo_x()
-        self.flyout_panel.configure(width=self.flyout_width, height=max(400, height - 36))
+        self.flyout_panel.configure(width=self.flyout_width, height=max(400, self.window_height - 36))
         self.flyout_panel.place_configure(y=y)
 
         if immediate:
             self.flyout_panel.place_configure(x=target_x)
+            if collapse_after:
+                self._set_window_expanded(False)
             return
 
         start_x = current_x if current_x != 1 else width + 24
         delta = target_x - start_x
+        def finish() -> None:
+            if collapse_after:
+                self._set_window_expanded(False)
+
         self.motion.animate(
             200,
             lambda progress: self.flyout_panel.place_configure(x=int(start_x + delta * progress)),
+            complete=finish,
             key="flyout_position",
         )
 
