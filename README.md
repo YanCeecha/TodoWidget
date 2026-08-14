@@ -1,80 +1,83 @@
-# Todo 悬浮小组件
+# Todo 悬浮小组件（WinUI 3）
 
-一个更接近 Windows 11 Widgets 气质的本地 `todo` 小组件，重点是常驻、轻量、自然提醒。
+一个 Windows 11 玻璃态（Acrylic/Mica）本地待办小组件，C# / WinUI 3 重写版。
 
-## 当前版本亮点
+> 本版本为 **MVP**：推倒了原 Python + customtkinter 实现，保留核心体验
+> （常驻、轻量、自然提醒），砍掉了标签、周期任务、天光主题等扩展功能。
 
-- Fluent 风格单列小组件界面
-- 四段天光主题：`日出 / 白天 / 日落 / 夜间`
-- 自然过渡动画，支持 `reduce motion`
-- 多标签任务与组合筛选
-- 周期任务：每天 / 每周 / 每月 / 结束日期 / 固定次数
-- Windows Toast 提醒，支持 `完成 / 贪睡 / 打开应用`
-- 关闭窗口后缩到托盘，提醒继续运行
-- SQLite 本地存储 + JSON 导出
-- Windows 开机自启
-- Windows 11 下可选启用系统材质风格，失败时自动降级
+## 功能（MVP）
 
-## 运行环境
+- **任务增删改查**：标题 + 可选截止时间，完成 / 编辑 / 删除
+- **到期 Toast 提醒**：通知内直接「完成 / 贪睡 10 分钟 / 打开应用」
+- **托盘常驻**：关闭窗口缩到托盘，提醒不中断；托盘菜单可显示/隐藏、退出
+- **SQLite 本地存储**：`%LOCALAPPDATA%\\TodoWidget\\todo.db`
+- **Win11 玻璃态**：Mica 材质背景（Win11 Widgets 同款），圆角窗口，跟随系统深浅色
 
-- Windows 10 / 11
-- Python 3.11+
+## 技术栈
 
-## 本地运行
+| 组件 | 选型 |
+| --- | --- |
+| 语言 / 框架 | C# / WinUI 3（Windows App SDK 2.4） |
+| 运行时 | .NET 10（`net10.0-windows10.0.19041.0`） |
+| 部署形态 | unpackaged 免安装，WinAppSDK 自包含（`WindowsAppSDKSelfContained`） |
+| 存储 | Microsoft.Data.Sqlite |
+| 托盘 | H.NotifyIcon.WinUI |
+| 通知 | Windows App SDK `AppNotificationManager`（unpackaged 自动注册 AUMID） |
+
+## 环境要求
+
+- Windows 11（玻璃态背景特性依赖 Win11）
+- 构建机需要 .NET 10 SDK；运行机需要 .NET 10 运行时（或用 `-SelfContained` 打包）
+
+## 构建
 
 ```powershell
-py -m pip install -r requirements.txt
-py main.py
-```
+# 开发构建（默认 x64）
+dotnet build src/TodoWidget/TodoWidget.csproj -c Debug
 
-## 打包 EXE
-
-```powershell
+# 发布到 dist/TodoWidget（框架依赖）
 .\build.ps1
+
+# 自包含发布（无需目标机装 .NET 运行时）
+.\build.ps1 -SelfContained
 ```
 
-打包结果默认输出到 `dist/TodoWidget/`。
+构建产物为免安装目录：`dist/TodoWidget/TodoWidget.exe`，双击即用。
 
-## 使用方式
+换架构：`dotnet build -p:Platform=ARM64`（RID 自动跟随）。
 
-- 主界面可以直接快速新增任务
-- `详情` 面板里可以设置标签和重复规则
-- 顶部状态筛选固定为 `全部 / 今天 / 逾期 / 已完成`
-- 标签筛选支持多选，多个标签按 `OR` 逻辑匹配
-- `设置` 面板里可以调整天光主题时段、动画强度、自启动、置顶和默认贪睡分钟数
+## 使用
 
-## 从旧版本升级
+- 输入框写标题，点「⏰」可设置提醒时间，回车或点「添加」创建任务
+- 点任务行右侧 ✎ 编辑、🗑 删除
+- 底部切换 进行中 / 已完成 / 全部
+- 到期任务弹 Windows Toast：完成 / 贪睡 / 打开应用
+- 点窗口右上角 × 关闭 → 缩到托盘继续运行；托盘右键菜单可退出
 
-- 已内置数据库迁移，旧任务和旧设置会保留
-- 老版本数据库会自动补齐：
-  - 标签表
-  - 周期规则表
-  - 任务扩展字段
-  - 新的主题设置项
-- 旧任务默认视为：
-  - 无标签
-  - 非周期任务
-  - 自动主题
+## 数据
 
-## 数据位置
+- 数据库：`%LOCALAPPDATA%\\TodoWidget\\todo.db`
+- Toast AUMID 在首次启动时自动注册（注册表 + 开始菜单快捷方式）
 
-默认数据目录：
+## 目录结构
 
-`%APPDATA%\TodoFloatingWidget`
-
-可通过环境变量覆盖：
-
-- `TODO_WIDGET_HOME`
-- `TODO_WIDGET_STARTUP_DIR`
-
-## 测试
-
-```powershell
-py -m unittest discover -s tests
+```
+src/TodoWidget/
+├── App.xaml(.cs)          # 应用入口，Toast 回调注册，关窗缩托盘
+├── MainWindow.xaml(.cs)   # 主窗口（玻璃态、任务列表、托盘）
+├── Models/TodoTask.cs     # 任务模型
+├── Services/
+│   ├── Database.cs        # SQLite 存储
+│   ├── ReminderService.cs # 到期扫描定时器
+│   ├── NotificationService.cs # Toast 通知 + 动作处理
+│   └── ScreenHelper.cs    # 工作区查询 + DWM 圆角
+└── WindowsAppRuntime/     # 从 WinAppSDK 运行时 MSIX 提取的补充 DLL
 ```
 
-## 文档
+## 已知事项
 
-- [设计规范](./docs/design-system.md)
-- [使用说明](./docs/user-guide.md)
-- [数据模型](./docs/data-model.md)
+- 自包含部署下 `AppNotificationManager` 需要的 `Microsoft.WindowsAppRuntime.Insights.Resource.dll`
+  不会自动拷贝（WinAppSDK 2.4 部署缺口），已手动随应用分发
+- 托盘图标从 `Assets/icon.ico` 直接加载（绕开 ms-appx 解析，unpackaged 下更稳）
+- 到期提醒每 20 秒扫描一次；贪睡固定 10 分钟
+- 文档：[架构说明](./docs/architecture.md)、[使用说明](./docs/usage.md)

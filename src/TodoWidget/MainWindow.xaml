@@ -1,0 +1,129 @@
+<Window
+    x:Class="TodoWidget.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tb="using:H.NotifyIcon">
+
+    <Grid x:Name="Root" RequestedTheme="Default" Background="Transparent">
+
+        <Grid.Resources>
+            <Style x:Key="TaskContainerStyle" TargetType="ListViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0,2" />
+                <Setter Property="Background" Value="Transparent" />
+            </Style>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题栏（整行都是拖拽区域） -->
+        <Grid x:Name="TitleBarArea" Grid.Row="0" Height="48" Padding="20,8,16,0">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE945;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock Text="Todo" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 输入行 -->
+        <Grid Grid.Row="1" Padding="16,0,16,8" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="TitleBox" PlaceholderText="要做什么？" VerticalAlignment="Center" KeyDown="TitleBox_KeyDown" />
+            <ToggleButton x:Name="RemindToggle" Grid.Column="1" VerticalAlignment="Center" Padding="9,6"
+                          ToolTipService.ToolTip="设置提醒" Click="RemindToggle_Click">
+                <FontIcon Glyph="&#xE945;" FontSize="14" />
+            </ToggleButton>
+            <Button x:Name="AddButton" Grid.Column="2" Content="添加" VerticalAlignment="Center" Click="AddButton_Click" />
+        </Grid>
+
+        <!-- 提醒时间行（默认折叠） -->
+        <Grid x:Name="DueRow" Grid.Row="2" Padding="16,0,16,8" ColumnSpacing="8" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <DatePicker x:Name="DueDatePicker" Header="日期" HorizontalAlignment="Stretch" />
+            <TimePicker x:Name="DueTimePicker" Header="时间" HorizontalAlignment="Stretch" />
+            <Button Grid.Column="2" Content="清除" VerticalAlignment="Bottom" Margin="0,0,0,2" Click="ClearDueButton_Click" />
+        </Grid>
+
+        <!-- 任务列表 -->
+        <ListView x:Name="TaskList" Grid.Row="3" Padding="8,0,8,4" SelectionMode="None"
+                  ItemContainerStyle="{StaticResource TaskContainerStyle}">
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <Grid Padding="10,6" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <CheckBox IsChecked="{Binding IsDone, Mode=TwoWay}" Click="DoneCheckBox_Click" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="14"
+                                       TextDecorations="{Binding Decorations}" />
+                            <TextBlock Text="{Binding DueText}" FontSize="11" Opacity="0.75"
+                                       Foreground="{Binding DueBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button Content="&#xE70F;" FontSize="12" Padding="7,5" ToolTipService.ToolTip="编辑" Click="EditButton_Click" />
+                            <Button Content="&#xE74D;" FontSize="12" Padding="7,5" ToolTipService.ToolTip="删除" Click="DeleteButton_Click" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <!-- 底部：筛选 + 计数 -->
+        <Grid Grid.Row="4" Padding="16,2,16,14" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <ToggleButton x:Name="FilterPending" Content="进行中" IsChecked="True" Click="Filter_Click" />
+                <ToggleButton x:Name="FilterDone" Content="已完成" Click="Filter_Click" />
+                <ToggleButton x:Name="FilterAll" Content="全部" Click="Filter_Click" />
+            </StackPanel>
+            <TextBlock x:Name="CountText" Grid.Column="1" VerticalAlignment="Center" FontSize="11" Opacity="0.6" />
+        </Grid>
+
+        <!-- 编辑对话框 -->
+        <ContentDialog x:Name="EditDialog" Title="编辑任务" PrimaryButtonText="保存" CloseButtonText="取消"
+                       DefaultButton="Primary" PrimaryButtonClick="EditDialog_PrimaryButtonClick">
+            <StackPanel Spacing="8" MinWidth="300">
+                <TextBox x:Name="EditTitleBox" PlaceholderText="标题" />
+                <ToggleButton x:Name="EditDueToggle" Content="设置提醒" IsChecked="False" Click="EditDueToggle_Click" />
+                <StackPanel x:Name="EditDuePanel" Spacing="8" Visibility="Collapsed">
+                    <DatePicker x:Name="EditDatePicker" Header="日期" />
+                    <TimePicker x:Name="EditTimePicker" Header="时间" />
+                </StackPanel>
+            </StackPanel>
+        </ContentDialog>
+
+        <!-- 托盘图标 -->
+        <tb:TaskbarIcon x:Name="TrayIcon"
+                        ToolTipText="Todo 小组件"
+                        NoLeftClickDelay="True">
+            <tb:TaskbarIcon.ContextFlyout>
+                <MenuFlyout AreOpenCloseAnimationsEnabled="False">
+                    <MenuFlyoutItem x:Name="TrayShowHideItem" Text="显示 / 隐藏" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="TrayExitItem" Text="退出" />
+                </MenuFlyout>
+            </tb:TaskbarIcon.ContextFlyout>
+        </tb:TaskbarIcon>
+
+    </Grid>
+</Window>
